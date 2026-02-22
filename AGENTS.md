@@ -3,159 +3,155 @@ Guidance for coding agents working in `C:\Javier\Prog\Repo\RelaSDL`.
 
 ## Project Snapshot
 - Language: C++.
-- Main app standard: C++17 (`CMAKE_CXX_STANDARD 17`).
+- C++ standard: C++17 (`CMAKE_CXX_STANDARD 17`, `CMAKE_CXX_EXTENSIONS OFF`).
 - Build system: CMake.
-- Main target: `RelaSDL`.
-- Primary files: `RelaSDL.cpp`, `PracticalSocket.cpp`, `PracticalSocket.h`, `RelaUtiles.h`.
-- Third-party dependency: `third_party/yaml-cpp`.
-- Platform orientation: Windows-first (SDL DLL copy + `ws2_32` link).
+- Main app target: `RelaSDL`.
+- Main source files: `RelaSDL.cpp`, `PracticalSocket.cpp`, `PracticalSocket.h`, `RelaUtiles.h`.
+- Third-party dependency in tree: `third_party/yaml-cpp`.
+- Platform orientation: Windows-first (`WIN32`, `ws2_32`, SDL DLL post-build copies).
 
-## Repository Policy Files
+## Policy Files and Instruction Precedence
+As of this snapshot:
 - `.cursorrules`: not present.
 - `.cursor/rules/`: not present.
 - `.github/copilot-instructions.md`: not present.
-- If these appear later, they take precedence over this document.
+
+If any of these files appear later, apply them with higher precedence than this document.
 
 ## Build Commands
-Use commands from repository root.
+Run commands from repository root.
 
-### Configure (MinGW debug)
+### Configure (MinGW, Debug)
 ```bash
 cmake -S . -B build-mingw-debug -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Debug
 ```
 
-### Build everything
+### Build all configured targets
 ```bash
 cmake --build "build-mingw-debug"
 ```
 
-### Build only the app
+### Build only the app target
 ```bash
 cmake --build "build-mingw-debug" --target RelaSDL
 ```
 
-### Run the app
+### Run the app binary
 ```bash
 "build-mingw-debug/RelaSDL.exe"
 ```
 
-### Clean artifacts
+### Clean build outputs for current build dir
 ```bash
 cmake --build "build-mingw-debug" --target clean
 ```
 
-### Visual Studio alternative (if needed)
+### Visual Studio alternative (Windows)
 ```bash
 cmake -S . -B build-vs -G "Visual Studio 17 2022" -A x64
 cmake --build "build-vs" --config Debug
 ```
 
 ## Test Commands
-There are no first-party tests for `RelaSDL` in the root project.
+Root project currently has no first-party tests for `RelaSDL`.
 
-### Generic test entrypoint
+### Generic ctest entrypoint
 ```bash
 ctest --test-dir "build-mingw-debug" --output-on-failure
 ```
 
-### Enable yaml-cpp tests (optional)
-`yaml-cpp` tests are OFF by default (`YAML_CPP_BUILD_TESTS=OFF`).
+### Enable yaml-cpp tests (off by default)
 ```bash
 cmake -S . -B build-tests -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Debug -DYAML_CPP_BUILD_TESTS=ON
 cmake --build "build-tests" --target yaml-cpp-tests
 ```
 
-### Run all yaml-cpp tests
+### Run full yaml-cpp test suite via ctest
 ```bash
 ctest --test-dir "build-tests" --output-on-failure -R "yaml-cpp::test"
 ```
 
-### Run one test case (single test)
-`yaml-cpp-tests` is a GoogleTest binary. Use `--gtest_filter`:
+### Run a single test (preferred: GoogleTest filter)
 ```bash
 "build-tests/third_party/yaml-cpp/test/yaml-cpp-tests.exe" --gtest_filter="SuiteName.TestName"
 ```
 
-### List test names first
+### List available GoogleTest test names first
 ```bash
 "build-tests/third_party/yaml-cpp/test/yaml-cpp-tests.exe" --gtest_list_tests
 ```
 
-## Lint / Static Analysis
-- No root lint target is defined.
-- No root `.clang-format` is defined.
-- Recommended quality gate: compile after edits and fix warnings/errors in touched code.
-- Do not introduce repo-wide formatting sweeps unless explicitly requested.
+## Lint and Static Analysis
+- No root lint target exists in `CMakeLists.txt`.
+- No root `.clang-format` file is present.
+- No repository-wide `clang-tidy` config is present.
+- Quality gate for agent edits: successful compile of touched targets.
+- Do not introduce broad formatting/lint sweeps unless explicitly requested.
 
 ## Code Style Guidelines
-Always match existing style in nearby code. Avoid style-only churn.
+Match local style in edited files; avoid style-only churn.
 
 ### File Scope and Structure
-- Keep functions near existing related logic.
-- Prefer small, focused diffs.
-- Do not move large blocks unless required by the task.
+- Keep changes close to related logic.
+- Prefer focused diffs over wide reorganizations.
+- Do not move large blocks unless the task requires it.
 
 ### Includes and Imports
-- Add the minimal include needed.
-- Keep include style consistent with the current file.
+- Add only the minimal required include.
+- Preserve include style already used by the file (`"..."` vs `<...>` patterns).
 - Keep third-party includes explicit (`<yaml-cpp/yaml.h>`, SDL headers).
-- Avoid adding new dependencies unless asked.
 
-### Formatting
+### Formatting and Layout
 - Preserve indentation style per file:
-  - `RelaSDL.cpp`: tabs are common.
-  - `PracticalSocket.cpp/.h`: spaces are common.
-- Keep brace placement consistent with local conventions.
-- Keep spacing and blank-line rhythm consistent with surrounding code.
-- Avoid reformatting untouched regions.
+  - `RelaSDL.cpp`: tabs are common in legacy regions.
+  - `PracticalSocket.cpp` and `PracticalSocket.h`: spaces are common.
+- Keep brace style consistent with nearby code.
+- Keep line-wrapping and blank-line rhythm consistent with local context.
+- Avoid reformatting untouched code.
 
 ### Types and Data Handling
-- Use `const` where values do not change.
-- Use explicit types at API boundaries.
-- Keep existing constant naming like `kWindowCount`, `kVelocityLimit`.
-- Validate external input before conversion (especially YAML nodes).
+- Use `const` for read-only values/parameters where consistent with local code.
+- Keep explicit types at boundaries (file parsing, network, SDL integration).
+- Respect existing constants and limits (`kWindowCount`, `kVelocityLimit`, etc.).
+- Validate YAML nodes before conversion (`IsDefined`, `IsSequence`, `IsMap`).
 
-### Naming
-- Follow local naming in the file being edited.
-- Existing conventions are mixed; preserve nearby patterns:
+### Naming Conventions
+- Follow naming patterns already present in the file you edit.
+- Current codebase uses mixed conventions; preserve local style:
   - Constants: `kCamelCase`.
-  - Globals: mixed (`Times`, `Velocidades`, `Pause`, `eventos`).
+  - Globals/state: mixed (`Times`, `Velocidades`, `Pause`, `eventos`).
   - Functions: mixed (`DrawScene`, `LoadEventosFromYaml`, `handle_key_event_`).
-- Do not do broad rename refactors unless requested.
+- Do not perform broad rename refactors unless explicitly requested.
 
-### Error Handling
-- Guard against malformed config and runtime inputs.
-- Prefer safe fallback behavior (skip invalid entries, continue processing).
-- Log runtime failures at established call sites (`SDL_Log` in app code).
-- Use try/catch at integration boundaries (file parsing, external resources).
+### Error Handling and Logging
+- Guard parsing and external-resource boundaries with checks/try-catch.
+- Keep runtime behavior tolerant: skip invalid entries and continue when safe.
+- Use existing logging patterns (`SDL_Log` in SDL app code).
 
 ### State Management
-- `RelaSDL.cpp` relies heavily on global mutable state.
-- Minimize adding new globals.
-- If state is added, wire it into reset/restart flows where needed.
-- Keep one-shot event behavior idempotent (`triggered` flags).
+- `RelaSDL.cpp` relies on global mutable state; avoid expanding it unnecessarily.
+- If new state is required, wire it into reset/restart pathways.
+- Preserve idempotent one-shot event behavior (`triggered`, `triggeredMask`).
 
 ### Comments
-- Add comments only for non-obvious intent or invariants.
-- Keep comments short and behavior-focused.
-- Remove stale comments when changing behavior.
+- Add comments only when intent is not obvious from code.
+- Keep comments short, behavior-oriented, and up to date.
 
 ### Config and Assets
-- `config.yaml` is copied to output directory by CMake post-build commands.
-- Keep YAML schema changes backward compatible unless asked otherwise.
-- Keep parser behavior tolerant: continue loading valid records.
+- `config.yaml`, `SDL3.dll`, `SDL3_ttf.dll`, and font assets are copied post-build.
+- Keep YAML schema changes backward compatible unless user requests otherwise.
 
 ## Boundaries for Agent Changes
 - Do not edit `third_party/` unless the user explicitly asks.
-- Do not revert unrelated local changes in the working tree.
+- Do not revert unrelated local workspace changes.
 - Avoid destructive git operations.
 - Build after meaningful C++ edits.
-- If tests are unavailable, report that clearly with exact command(s) run.
+- If tests are unavailable, state that clearly and list exact commands attempted.
 
-## Quick Checklist
-- Confirm target files and scope.
-- Apply minimal code changes.
-- Build with `cmake --build`.
-- Run `ctest` when tests exist in the current build dir.
-- For a single test, use `--gtest_filter` on `yaml-cpp-tests.exe`.
-- Summarize what was verified and what was not.
+## Quick Verification Checklist
+- Confirm requested scope and target files.
+- Implement minimal, task-focused edits.
+- Build relevant target(s) with `cmake --build`.
+- Run `ctest` where tests exist for the active build directory.
+- For single-test execution, prefer `--gtest_filter` on `yaml-cpp-tests.exe`.
+- Report what was verified and what remains unverified.
