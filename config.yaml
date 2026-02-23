@@ -1,16 +1,21 @@
+config:
+    stop_zero: false
 eventos:
-  - tipo: pausa
-    columna: A
-    tiempo: 9.0
-  - tipo: cambio
+  - tipo: onda
     columna: A
     tiempo: 0.0
-    cantidad: 0.5
-  - tipo: cambio
-    columna: A
-    tiempo: 10.0
-    cantidad: -0.5
-  - tipo: cambio
-    columna: A
-    tiempo: 12.0
-    cantidad: -0.5
+    long_onda: 6.0
+    cantidad: 0.866
+    fase: 0.0
+  - tipo: onda
+    columna: B
+    tiempo: 0.0
+    long_onda: 6.0
+    cantidad: 0.866
+    fase: 120.0
+  - tipo: onda
+    columna: C
+    tiempo: 0.0
+    long_onda: 6.0
+    cantidad: 0.866
+    fase: 240.0
