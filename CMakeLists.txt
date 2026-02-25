@@ -32,6 +32,10 @@ target_link_libraries(RelaSDL PRIVATE
   ws2_32
 )
 
+set_target_properties(RelaSDL PROPERTIES
+  VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+
 add_custom_command(TARGET RelaSDL POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           ${CMAKE_CURRENT_SOURCE_DIR}/SDL3.dll
@@ -42,7 +46,4 @@ add_custom_command(TARGET RelaSDL POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
           ${CMAKE_CURRENT_SOURCE_DIR}/Arial-Rounded-MT-Bold.ttf
           $<TARGET_FILE_DIR:RelaSDL>/Arial-Rounded-MT-Bold.ttf
-  COMMAND ${CMAKE_COMMAND} -E copy_if_different
-          ${CMAKE_CURRENT_SOURCE_DIR}/config.yaml
-          $<TARGET_FILE_DIR:RelaSDL>/config.yaml
 )
