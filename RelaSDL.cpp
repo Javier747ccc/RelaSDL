@@ -19,12 +19,15 @@
 #include <SDL3/SDL_main.h>
 #include <yaml-cpp/yaml.h>
 
-const int kWindowCount = 3;
-const int kColumnsPerWindow = 3;
-const int kTotalColumns = kWindowCount * kColumnsPerWindow;
+const int kMaxWindowCount = 20;
+const int kMaxTotalColumns = kMaxWindowCount * kMaxWindowCount;
 const double kVelocityLimit = 0.99;
 const double kBaseTimeStep = 1.0 / 100.0;
 const double kTwoPi = 6.28318530717958647692;
+
+int WindowCount = 3;
+int ColumnsPerWindow = 3;
+int TotalColumns = 9;
 
 int PanWidth = 1024;
 int PanHeight = 1024;
@@ -33,24 +36,25 @@ SDL_Surface *screen;
 TTF_Font *fuentes[10] = {};
 int baseFontSizes[10] = {};
 int currentFontSizes[10] = {};
-float renderScales[kWindowCount] = {1.0f, 1.0f, 1.0f};
+float renderScales[kMaxWindowCount] = {};
 float currentRenderScale = 1.0f;
 
 SDL_Renderer *image;
-SDL_Renderer *renderers[kWindowCount] = {};
-SDL_Window *windows[kWindowCount] = {};
-SDL_WindowID windowIds[kWindowCount] = {};
+SDL_Renderer *renderers[kMaxWindowCount] = {};
+SDL_Window *windows[kMaxWindowCount] = {};
+SDL_WindowID windowIds[kMaxWindowCount] = {};
 
-double Times[1024];
-double Factors[1024];
-double Velocidades[kTotalColumns];
-double CurrentVelocidades[kTotalColumns];
+double Times[kMaxTotalColumns];
+double Factors[kMaxTotalColumns];
+double Velocidades[kMaxTotalColumns];
+double CurrentVelocidades[kMaxTotalColumns];
+double InitialTimes[kMaxTotalColumns];
 bool Pause = true;
 bool NextStep = false;
 bool StopZero = true;
 double SimulationTime = 0.0;
-int SelectedGauge[kWindowCount] = {0, 0, 0};
-double PreviousDistances[kWindowCount][3] = {};
+int SelectedGauge[kMaxWindowCount] = {};
+std::vector<double> PreviousPairDistances;
 bool DistancesInitialized = false;
 
 struct AppEvent {
@@ -108,41 +112,152 @@ static double VelocityFromFactor(double factor) {
   return sqrt(1.0 + inv2);
 }
 
+static void SetWindowCount(int count) {
+  if (count < 1) {
+    count = 1;
+  }
+  if (count > kMaxWindowCount) {
+    count = kMaxWindowCount;
+  }
+  WindowCount = count;
+  ColumnsPerWindow = count;
+  TotalColumns = WindowCount * ColumnsPerWindow;
+}
+
+static int FullTriggeredMask() {
+  return (1 << WindowCount) - 1;
+}
+
+static int IndexForLabel(char label) {
+  char target = (char)toupper((unsigned char)label);
+  if (target < 'A') {
+    return -1;
+  }
+  int idx = target - 'A';
+  if (idx < 0 || idx >= ColumnsPerWindow) {
+    return -1;
+  }
+  return idx;
+}
+
+static char LabelForIndex(int idx) {
+  if (idx < 0 || idx >= ColumnsPerWindow) {
+    return '?';
+  }
+  return (char)('A' + idx);
+}
+
 static char GetLabelForWindowColumn(int windowIndex, int columnIndex) {
-  static const char labels[kWindowCount][kColumnsPerWindow] = {
-      {'B', 'A', 'C'}, {'A', 'B', 'C'}, {'A', 'C', 'B'}};
-  return labels[windowIndex][columnIndex];
+  if (windowIndex < 0 || windowIndex >= WindowCount || columnIndex < 0 ||
+      columnIndex >= ColumnsPerWindow) {
+    return '?';
+  }
+  return LabelForIndex(columnIndex);
 }
 
 static int GetIndexForLabelInWindow(int windowIndex, char label) {
   char target = (char)toupper((unsigned char)label);
-  if (windowIndex < 0 || windowIndex >= kWindowCount) {
+  if (windowIndex < 0 || windowIndex >= WindowCount) {
     return -1;
   }
-  for (int c = 0; c < kColumnsPerWindow; c++) {
+  for (int c = 0; c < ColumnsPerWindow; c++) {
     if (GetLabelForWindowColumn(windowIndex, c) == target) {
-      return windowIndex * kColumnsPerWindow + c;
+      return windowIndex * ColumnsPerWindow + c;
     }
   }
   return -1;
 }
 
+static void ClearInitialTimes() {
+  for (int i = 0; i < kMaxTotalColumns; i++) {
+    InitialTimes[i] = 0.0;
+  }
+}
+
+static void SetInitialTimeForLabel(char label, double initialTime) {
+  char target = (char)toupper((unsigned char)label);
+  for (int w = 0; w < WindowCount; w++) {
+    for (int c = 0; c < ColumnsPerWindow; c++) {
+      if (GetLabelForWindowColumn(w, c) == target) {
+        int idx = w * ColumnsPerWindow + c;
+        InitialTimes[idx] = initialTime;
+      }
+    }
+  }
+}
+
 static bool LoadEventosFromYaml(const char *filePath) {
   try {
     YAML::Node config = YAML::LoadFile(filePath);
+    SetWindowCount(3);
     StopZero = true;
+    ClearInitialTimes();
     const YAML::Node configNode = config["config"];
     if (configNode.IsDefined() && configNode.IsMap()) {
       const YAML::Node stopZeroNode = configNode["stop_zero"];
       if (stopZeroNode.IsDefined()) {
         StopZero = stopZeroNode.as<bool>();
       }
-    }
-    if (!config["eventos"] || !config["eventos"].IsSequence()) {
-      return false;
+      const char *countKeys[] = {"window_count", "particle_count",
+                                 "particulas", "ventanas", "n"};
+      for (const char *key : countKeys) {
+        const YAML::Node countNode = configNode[key];
+        if (countNode.IsDefined()) {
+          SetWindowCount(countNode.as<int>());
+          break;
+        }
+      }
+
+      const YAML::Node initialTimeNode = configNode["tiempo_inicial"];
+      if (initialTimeNode.IsDefined() && initialTimeNode.IsMap()) {
+        const YAML::Node particleNode = initialTimeNode["particula"];
+        const YAML::Node valueNode = initialTimeNode["valor"];
+        if (particleNode.IsDefined() && valueNode.IsDefined()) {
+          std::string particleText = particleNode.as<std::string>();
+          if (!particleText.empty() && IndexForLabel(particleText[0]) >= 0) {
+            SetInitialTimeForLabel(particleText[0], valueNode.as<double>());
+          }
+        }
+      }
+
+      const YAML::Node initialTimesNode = configNode["tiempos_iniciales"];
+      if (initialTimesNode.IsDefined()) {
+        if (initialTimesNode.IsSequence()) {
+          for (const auto &entry : initialTimesNode) {
+            if (!entry.IsMap()) {
+              continue;
+            }
+            const YAML::Node particleNode = entry["particula"];
+            const YAML::Node valueNode = entry["valor"];
+            if (!particleNode.IsDefined() || !valueNode.IsDefined()) {
+              continue;
+            }
+            std::string particleText = particleNode.as<std::string>();
+            if (particleText.empty() || IndexForLabel(particleText[0]) < 0) {
+              continue;
+            }
+            SetInitialTimeForLabel(particleText[0], valueNode.as<double>());
+          }
+        } else if (initialTimesNode.IsMap()) {
+          for (const auto &entry : initialTimesNode) {
+            std::string particleText = entry.first.as<std::string>();
+            if (particleText.empty() || IndexForLabel(particleText[0]) < 0) {
+              continue;
+            }
+            SetInitialTimeForLabel(particleText[0], entry.second.as<double>());
+          }
+        }
+      }
     }
     eventos.clear();
-    for (const auto &node : config["eventos"]) {
+    const YAML::Node eventosNode = config["eventos"];
+    if (!eventosNode.IsDefined()) {
+      return true;
+    }
+    if (!eventosNode.IsSequence()) {
+      return false;
+    }
+    for (const auto &node : eventosNode) {
       if (!node.IsMap()) {
         continue;
       }
@@ -159,6 +274,9 @@ static bool LoadEventosFromYaml(const char *filePath) {
         continue;
       }
       char column = col[0];
+      if (IndexForLabel(column) < 0) {
+        continue;
+      }
       double time = tiempoNode.as<double>();
       double amount = 0.0;
       double wavelength = 0.0;
@@ -190,7 +308,7 @@ static bool LoadEventosFromYaml(const char *filePath) {
       AppEvent ev{type, column, time, amount, wavelength, phase, false, 0};
       eventos.push_back(ev);
     }
-    return !eventos.empty();
+    return true;
   } catch (const std::exception &ex) {
     SDL_Log("Fallo al cargar config.yaml: %s", ex.what());
   }
@@ -207,9 +325,9 @@ static void ResetEventos() {
 static bool ColumnReached(char column, double time) {
   char target = (char)toupper((unsigned char)column);
   int w = 0;
-  for (int c = 0; c < kColumnsPerWindow; c++) {
+  for (int c = 0; c < ColumnsPerWindow; c++) {
     if (GetLabelForWindowColumn(w, c) == target) {
-      int idx = w * kColumnsPerWindow + c;
+      int idx = w * ColumnsPerWindow + c;
       if (Times[idx] >= time) {
         return true;
       }
@@ -219,13 +337,13 @@ static bool ColumnReached(char column, double time) {
 }
 
 static bool ColumnReachedInWindow(int windowIndex, char column, double time) {
-  if (windowIndex < 0 || windowIndex >= kWindowCount) {
+  if (windowIndex < 0 || windowIndex >= WindowCount) {
     return false;
   }
   char target = (char)toupper((unsigned char)column);
-  for (int c = 0; c < kColumnsPerWindow; c++) {
+  for (int c = 0; c < ColumnsPerWindow; c++) {
     if (GetLabelForWindowColumn(windowIndex, c) == target) {
-      int idx = windowIndex * kColumnsPerWindow + c;
+      int idx = windowIndex * ColumnsPerWindow + c;
       return Times[idx] >= time;
     }
   }
@@ -234,24 +352,31 @@ static bool ColumnReachedInWindow(int windowIndex, char column, double time) {
 
 static bool CheckAndUpdateDistanceSignCrossing() {
   bool crossed = false;
-  for (int w = 0; w < kWindowCount; w++) {
-    int idxB = GetIndexForLabelInWindow(w, 'B');
-    int idxA = GetIndexForLabelInWindow(w, 'A');
-    int idxC = GetIndexForLabelInWindow(w, 'C');
-    if (idxB < 0 || idxA < 0 || idxC < 0) {
-      continue;
-    }
-    double current[3] = {Times[idxB] - Times[idxA], Times[idxA] - Times[idxC],
-                         Times[idxB] - Times[idxC]};
-    if (DistancesInitialized) {
-      for (int i = 0; i < 3; i++) {
-        if ((PreviousDistances[w][i] * current[i]) < 0.0) {
+  int pairCount = (ColumnsPerWindow * (ColumnsPerWindow - 1)) / 2;
+  if (pairCount <= 0) {
+    return false;
+  }
+  int totalPairs = WindowCount * pairCount;
+  if ((int)PreviousPairDistances.size() != totalPairs) {
+    PreviousPairDistances.assign(totalPairs, 0.0);
+    DistancesInitialized = false;
+  }
+
+  for (int w = 0; w < WindowCount; w++) {
+    int pairIndex = 0;
+    for (int c1 = 0; c1 < ColumnsPerWindow; c1++) {
+      for (int c2 = c1 + 1; c2 < ColumnsPerWindow; c2++) {
+        int idx1 = w * ColumnsPerWindow + c1;
+        int idx2 = w * ColumnsPerWindow + c2;
+        double current = Times[idx1] - Times[idx2];
+        int prevIndex = w * pairCount + pairIndex;
+        if (DistancesInitialized &&
+            (PreviousPairDistances[prevIndex] * current) < 0.0) {
           crossed = true;
         }
+        PreviousPairDistances[prevIndex] = current;
+        pairIndex++;
       }
-    }
-    for (int i = 0; i < 3; i++) {
-      PreviousDistances[w][i] = current[i];
     }
   }
   DistancesInitialized = true;
@@ -274,13 +399,13 @@ static void ApplyVelocityDelta(int index, double delta) {
 
 static void ApplyDeltaToLabelInWindow(int windowIndex, char column,
                                       double delta) {
-  if (windowIndex < 0 || windowIndex >= kWindowCount) {
+  if (windowIndex < 0 || windowIndex >= WindowCount) {
     return;
   }
   char target = (char)toupper((unsigned char)column);
-  for (int c = 0; c < kColumnsPerWindow; c++) {
+  for (int c = 0; c < ColumnsPerWindow; c++) {
     if (GetLabelForWindowColumn(windowIndex, c) == target) {
-      int idx = windowIndex * kColumnsPerWindow + c;
+      int idx = windowIndex * ColumnsPerWindow + c;
       ApplyVelocityDelta(idx, delta);
       break;
     }
@@ -288,20 +413,23 @@ static void ApplyDeltaToLabelInWindow(int windowIndex, char column,
 }
 
 static void AdjustSelectedVelocity(int windowIndex, double delta) {
-  if (windowIndex < 0 || windowIndex >= kWindowCount) {
+  if (windowIndex < 0 || windowIndex >= WindowCount) {
     return;
   }
-  int selectedColumn = SelectedGauge[windowIndex];
+  int selectedColumn = windowIndex;
+  if (selectedColumn < 0 || selectedColumn >= ColumnsPerWindow) {
+    selectedColumn = ColumnsPerWindow / 2;
+  }
   char label = GetLabelForWindowColumn(windowIndex, selectedColumn);
-  int idx = windowIndex * kColumnsPerWindow + selectedColumn;
+  int idx = windowIndex * ColumnsPerWindow + selectedColumn;
   ApplyVelocityDelta(idx, delta);
-  for (int w = 0; w < kWindowCount; w++) {
+  for (int w = 0; w < WindowCount; w++) {
     if (w == windowIndex) {
       continue;
     }
-    for (int c = 0; c < kColumnsPerWindow; c++) {
+    for (int c = 0; c < ColumnsPerWindow; c++) {
       if (GetLabelForWindowColumn(w, c) == label) {
-        int otherIdx = w * kColumnsPerWindow + c;
+        int otherIdx = w * ColumnsPerWindow + c;
         ApplyVelocityDelta(otherIdx, -delta);
       }
     }
@@ -312,21 +440,22 @@ static void ResetState() {
   Pause = true;
   NextStep = false;
   SimulationTime = 0.0;
+  PreviousPairDistances.clear();
   DistancesInitialized = false;
-  for (int i = 0; i < kWindowCount; i++) {
-    SelectedGauge[i] = 1;
+  for (int i = 0; i < WindowCount; i++) {
+    if (i < ColumnsPerWindow) {
+      SelectedGauge[i] = i;
+    } else {
+      SelectedGauge[i] = ColumnsPerWindow / 2;
+    }
   }
-  for (int i = 0; i < 1024; i++) {
-    Times[i] = 0;
+  for (int i = 0; i < kMaxTotalColumns; i++) {
+    Times[i] = InitialTimes[i];
     Factors[i] = 1;
+    Velocidades[i] = 0.0;
+    CurrentVelocidades[i] = 0.0;
   }
-  for (int i = 0; i < kWindowCount; i++) {
-    int base = i * kColumnsPerWindow;
-    Velocidades[base + 0] = 0.0;
-    Velocidades[base + 1] = 0.0;
-    Velocidades[base + 2] = 0.0;
-  }
-  for (int i = 0; i < kTotalColumns; i++) {
+  for (int i = 0; i < TotalColumns; i++) {
     CurrentVelocidades[i] = Velocidades[i];
     Factors[i] = FactorFromVelocity(Velocidades[i]);
   }
@@ -379,10 +508,9 @@ int InitSdl() {
     quit("SDL init failed");
   }
 
-  const char *titles[kWindowCount] = {"Particula A", "Particula B",
-                                      "Particula C"};
-  for (int i = 0; i < kWindowCount; i++) {
-    const char *title = titles[i];
+  for (int i = 0; i < WindowCount; i++) {
+    char title[64];
+    sprintf(title, "Particula %c", LabelForIndex(i));
     if (!SDL_CreateWindowAndRenderer(title, PanWidth, PanHeight,
                                      SDL_WINDOW_RESIZABLE, &windows[i],
                                      &renderers[i])) {
@@ -392,6 +520,7 @@ int InitSdl() {
     SDL_SetRenderLogicalPresentation(renderers[i], PanWidth, PanHeight,
                                      SDL_LOGICAL_PRESENTATION_LETTERBOX);
     windowIds[i] = SDL_GetWindowID(windows[i]);
+    renderScales[i] = 1.0f;
   }
 
   if (TTF_Init() == -1) {
@@ -405,9 +534,11 @@ int InitSdl() {
     currentFontSizes[i] = 0;
   }
 
-  renderScales[0] = GetRenderScale(renderers[0]);
-  currentRenderScale = renderScales[0];
-  UpdateFontsForScale(currentRenderScale);
+  if (WindowCount > 0) {
+    renderScales[0] = GetRenderScale(renderers[0]);
+    currentRenderScale = renderScales[0];
+    UpdateFontsForScale(currentRenderScale);
+  }
 
   char StrTemp[256];
   sprintf(StrTemp, "RELA");
@@ -529,17 +660,28 @@ void DrawFactorGauges(SDL_Renderer *surf, int baseIndex, int selectedIndex,
   int w = PanWidth;
   int h = PanHeight;
 
-  int PosxLeft = (w / 2) - (w / 5);
-  int PosxCenter = (w / 2);
-  int PosxRight = (w / 2) + (w / 5);
-  int Posx[3] = {PosxLeft, PosxCenter, PosxRight};
+  std::vector<int> Posx(ColumnsPerWindow);
+  if (ColumnsPerWindow <= 1) {
+    Posx[0] = w / 2;
+  } else {
+    int margin = w / 5;
+    if (margin < 20) {
+      margin = 20;
+    }
+    int usable = w - (2 * margin);
+    for (int i = 0; i < ColumnsPerWindow; i++) {
+      Posx[i] = margin + ((usable * i) / (ColumnsPerWindow - 1));
+    }
+  }
+
   SDL_Color Red = {220, 40, 40};
   int labelY = h - (h / 8);
-  const char windowLabels[3] = {GetLabelForWindowColumn(windowIndex, 0),
-                                GetLabelForWindowColumn(windowIndex, 1),
-                                GetLabelForWindowColumn(windowIndex, 2)};
+  std::vector<char> windowLabels(ColumnsPerWindow);
+  for (int i = 0; i < ColumnsPerWindow; i++) {
+    windowLabels[i] = GetLabelForWindowColumn(windowIndex, i);
+  }
 
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < ColumnsPerWindow; i++) {
     int idx = baseIndex + i;
     int x = Posx[i];
     DrawGauge(surf, Times[idx], 50 * Factors[idx], x, fuentes[5],
@@ -553,45 +695,35 @@ void DrawFactorGauges(SDL_Renderer *surf, int baseIndex, int selectedIndex,
     DrawSurfText(surf, StrTemp, x, 4 * h / 6 + 24, fuentes[4]);
   }
 
-  int idxB = GetIndexForLabelInWindow(windowIndex, 'B');
-  int idxA = GetIndexForLabelInWindow(windowIndex, 'A');
-  int idxC = GetIndexForLabelInWindow(windowIndex, 'C');
-  if (idxB >= 0 && idxA >= 0 && idxC >= 0) {
-    int lineYBA = h - (h / 12);
-    int lineYAC = h - (h / 20);
-    int lineYBC = h - (h / 36);
-    int textYBA = lineYBA - (h / 48);
-    int textYAC = lineYAC - (h / 48);
-    int textYBC = lineYBC - (h / 48);
-
-    int xB = Posx[idxB - baseIndex];
-    int xA = Posx[idxA - baseIndex];
-    int xC = Posx[idxC - baseIndex];
-
-    double dtBA = Times[idxB] - Times[idxA];
-    double dtAC = Times[idxA] - Times[idxC];
-    double dtBC = Times[idxB] - Times[idxC];
-
+  if (ColumnsPerWindow >= 2) {
     SDL_Color Green = {20, 230, 20};
     SDL_Color White = {220, 220, 220};
-    DrawHorizontalDoubleArrow(surf, xB, xA, lineYBA, Green);
-    DrawHorizontalDoubleArrow(surf, xA, xC, lineYAC, Green);
-    DrawHorizontalDoubleArrow(surf, xB, xC, lineYBC, Green);
-
-    sprintf(StrTemp, "%0.3f", dtBA);
-    DrawSurfText(surf, StrTemp, ((xB + xA) / 2) - (w / 42), textYBA, fuentes[4],
-                 White);
-    sprintf(StrTemp, "%0.3f", dtAC);
-    DrawSurfText(surf, StrTemp, ((xA + xC) / 2) - (w / 42), textYAC, fuentes[4],
-                 White);
-    sprintf(StrTemp, "%0.3f", dtBC);
-    DrawSurfText(surf, StrTemp, ((xB + xC) / 2) - (w / 42), textYBC, fuentes[4],
-                 White);
+    int pairCount = (ColumnsPerWindow * (ColumnsPerWindow - 1)) / 2;
+    int yStart = h - (h / 12);
+    int yBottom = h - (h / 3);
+    int yRange = yStart - yBottom;
+    int pairIndex = 0;
+    for (int c1 = 0; c1 < ColumnsPerWindow; c1++) {
+      for (int c2 = c1 + 1; c2 < ColumnsPerWindow; c2++) {
+        int idx1 = baseIndex + c1;
+        int idx2 = baseIndex + c2;
+        int y = yStart;
+        if (pairCount > 1) {
+          y = yStart - ((yRange * pairIndex) / (pairCount - 1));
+        }
+        double dt = fabs(Times[idx1] - Times[idx2]);
+        DrawHorizontalDoubleArrow(surf, Posx[c1], Posx[c2], y, Green);
+        sprintf(StrTemp, "%0.3f", dt);
+        DrawSurfText(surf, StrTemp, ((Posx[c1] + Posx[c2]) / 2) - (w / 42),
+                     y - (h / 48), fuentes[4], White);
+        pairIndex++;
+      }
+    }
   }
 }
 
 void DrawScene() {
-  for (int i = 0; i < kWindowCount; i++) {
+  for (int i = 0; i < WindowCount; i++) {
     float newScale = GetRenderScale(renderers[i]);
     if (newScale != renderScales[i]) {
       renderScales[i] = newScale;
@@ -601,7 +733,7 @@ void DrawScene() {
     currentRenderScale = renderScales[i];
     SDL_SetRenderDrawColor(renderers[i], 0, 0, 0, SDL_ALPHA_OPAQUE);
     SDL_RenderClear(renderers[i]);
-    DrawFactorGauges(renderers[i], i * kColumnsPerWindow, SelectedGauge[i], i);
+    DrawFactorGauges(renderers[i], i * ColumnsPerWindow, SelectedGauge[i], i);
     SDL_RenderPresent(renderers[i]);
   }
 
@@ -614,7 +746,7 @@ void DrawScene() {
       continue;
     }
     if (ev.type == "cambio") {
-      for (int w = 0; w < kWindowCount; w++) {
+      for (int w = 0; w < WindowCount; w++) {
         int bit = 1 << w;
         if ((ev.triggeredMask & bit) != 0) {
           continue;
@@ -625,13 +757,13 @@ void DrawScene() {
           ev.triggeredMask |= bit;
         }
       }
-      if (ev.triggeredMask == ((1 << kWindowCount) - 1)) {
+      if (ev.triggeredMask == FullTriggeredMask()) {
         ev.triggered = true;
       }
       continue;
     }
     if (ev.type == "onda") {
-      for (int w = 0; w < kWindowCount; w++) {
+      for (int w = 0; w < WindowCount; w++) {
         int bit = 1 << w;
         if ((ev.triggeredMask & bit) != 0) {
           continue;
@@ -644,13 +776,13 @@ void DrawScene() {
   }
 
   if ((Pause == false) || (NextStep == true)) {
-    double ondaVelocity[kTotalColumns] = {};
+    std::vector<double> ondaVelocity(TotalColumns, 0.0);
     for (auto &ev : eventos) {
       if (ev.type != "onda" || ev.wavelength <= 0.0) {
         continue;
       }
 
-      for (int w = 0; w < kWindowCount; w++) {
+      for (int w = 0; w < WindowCount; w++) {
         if (ColumnReachedInWindow(w, ev.column, ev.time)) {
           ev.triggeredMask |= (1 << w);
         }
@@ -661,7 +793,7 @@ void DrawScene() {
 
       double angle = (kTwoPi * SimulationTime / ev.wavelength) + ev.phase;
       double waveValue = ev.amount * sin(angle);
-      for (int w = 0; w < kWindowCount; w++) {
+      for (int w = 0; w < WindowCount; w++) {
         int bit = 1 << w;
         if ((ev.triggeredMask & bit) == 0) {
           continue;
@@ -675,7 +807,7 @@ void DrawScene() {
       }
     }
 
-    for (int i = 0; i < kTotalColumns; i++) {
+    for (int i = 0; i < TotalColumns; i++) {
       double effectiveVelocity = Velocidades[i] + ondaVelocity[i];
       if (effectiveVelocity < -kVelocityLimit) {
         effectiveVelocity = -kVelocityLimit;
@@ -703,6 +835,7 @@ static SDL_AppResult handle_key_event_(SDL_Scancode key_code, int windowIndex) {
   case SDL_SCANCODE_Q:
     return SDL_APP_SUCCESS;
   case SDL_SCANCODE_P:
+  case SDL_SCANCODE_SPACE:
     if (Pause == false)
       Pause = true;
     else
@@ -735,7 +868,7 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event) {
     return SDL_APP_SUCCESS;
   case SDL_EVENT_KEY_DOWN: {
     int windowIndex = 0;
-    for (int i = 0; i < kWindowCount; i++) {
+    for (int i = 0; i < WindowCount; i++) {
       if (event->key.windowID == windowIds[i]) {
         windowIndex = i;
         break;
@@ -765,22 +898,22 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   // pruebas();
   unsigned short echoServPort = 1162; // First arg:  local port
 
-  InitSdl();
   LoadEventos();
+  InitSdl();
   ResetState();
 
   return SDL_APP_CONTINUE; /* carry on with the program! */
 }
 static void LoadEventos() {
+  if (LoadEventosFromYaml("config.yaml")) {
+    return;
+  }
   const char *basePath = SDL_GetBasePath();
   if (basePath != NULL) {
     std::string configPath = std::string(basePath) + "config.yaml";
     if (LoadEventosFromYaml(configPath.c_str())) {
       return;
     }
-  }
-  if (LoadEventosFromYaml("config.yaml")) {
-    return;
   }
   LoadEventosFromYaml("../config.yaml");
 }
