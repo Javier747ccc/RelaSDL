@@ -1,6 +1,7 @@
 config:
-  stop_zero: false
-  window_count: 2
+  modo_principal: B
+  stop_zero: true
+  window_count: 3
   tiempos_iniciales:
     - particula: A
       valor: 0.0
@@ -8,43 +9,63 @@ config:
       valor: 0.0
 #    - particula: C
 #      valor: 0.0
+
+
 eventos:
   - tipo: pausa
     columna: A
     tiempo: 10.0
   - tipo: pausa
-    columna: A
+    columna: B
     tiempo: 20.0
 
   - tipo: cambio
     columna: A
     tiempo: 0.0
-    cantidad: 0.5
-  - tipo: cambio
-    columna: A
-    tiempo: 10.0
     cantidad: -0.5
   - tipo: cambio
     columna: A
     tiempo: 10.0
-    cantidad: -0.5
-        
-        
+    cantidad: 1.0
+
+
+#eventos:
+#  - tipo: pausa
+#    columna: A
+#    tiempo: 10.0
+#  - tipo: pausa
+#    columna: B
+#    tiempo: 20.0
+#
+#  - tipo: cambio
+#    columna: A
+#    tiempo: 0.0
+#    cantidad: -0.5
+#  - tipo: cambio
+#    columna: A
+#    tiempo: 10.0
+#    cantidad: 0.5
+#  - tipo: cambio
+#    columna: C
+#    tiempo: 20.0
+#    cantidad: -0.5
+
+
 #  - tipo: onda
 #    columna: A
-#    tiempo: 20.0
+#    tiempo: 0.0
 #    long_onda: 6.0
 #    cantidad: 0.5
 #    fase: 0.0
 #  - tipo: onda
 #    columna: B
-#    tiempo: 20.0
+#    tiempo: 0.0
 #    long_onda: 6.0
 #    cantidad: 0.5
 #    fase: 120.0
 #  - tipo: onda
 #    columna: C
-#    tiempo: 20.0
+#    tiempo: 0.0
 #    long_onda: 6.0
 #    cantidad: 0.5
 #    fase: 240.0
