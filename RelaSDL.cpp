@@ -29,8 +29,8 @@ int WindowCount = 3;
 int ColumnsPerWindow = 3;
 int TotalColumns = 9;
 
-int PanWidth = 1024;
-int PanHeight = 1024;
+int PanWidth = 512;
+int PanHeight = 512;
 SDL_Surface *screen;
 
 TTF_Font *fuentes[10] = {};
